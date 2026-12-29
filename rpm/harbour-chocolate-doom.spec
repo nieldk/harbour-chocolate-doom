@@ -1,7 +1,7 @@
 Name:       harbour-chocolate-doom
 Summary:    Chocolate Doom with touch controls
 Version:    3.1.1
-Release:    3
+Release:    4
 License:    GPLv2+ and zlib
 URL:        https://github.com/chocolate-doom/chocolate-doom
 Source0:    %{name}-%{version}.tar.bz2
@@ -64,8 +64,11 @@ make %{?_smp_mflags} chocolate-doom
 
 %install
 install -D -m 0755 build/src/chocolate-doom %{buildroot}%{_bindir}/%{name}
-install -D -m 0644 data/%{name}.desktop \
-    %{buildroot}%{_datadir}/applications/%{name}.desktop
+install -D -m 0755 data/%{name}-launch %{buildroot}%{_bindir}/%{name}-launch
+for d in %{name} %{name}-1; do
+    install -D -m 0644 data/$d.desktop \
+        %{buildroot}%{_datadir}/applications/$d.desktop
+done
 for s in 86 108 128 172; do
     install -D -m 0644 data/icons/${s}x${s}/%{name}.png \
         %{buildroot}%{_datadir}/icons/hicolor/${s}x${s}/apps/%{name}.png
@@ -75,10 +78,21 @@ done
 %defattr(-,root,root,-)
 %license chocolate-doom/COPYING.md
 %{_bindir}/%{name}
+%{_bindir}/%{name}-launch
 %{_datadir}/applications/%{name}.desktop
+%{_datadir}/applications/%{name}-1.desktop
 %{_datadir}/icons/hicolor/*/apps/%{name}.png
 
 %changelog
+* Tue Dec 29 2026 Gabor Nyeky - 3.1.1-4
+- Landscape always, on the side the phone is held. The game no longer
+  resizes its own window to 4:3, which switched the rotation off
+- Touch positions are right in landscape, weapon and fire buttons work
+- Buttons sit on the black side bar, only the ones that do something now
+- Quit Game closes the game instead of waiting for a key on the DOS exit screen
+- Separate icons for Doom and Doom II
+- Uses the SDL2 of the phone again, no private SDL2 build
+
 * Mon Nov 23 2026 Niel - 3.1.1-3
 - Landscape: rotate output and touch on portrait-only windows
 - Analog stick turn, run on far push, one mouse event per tic

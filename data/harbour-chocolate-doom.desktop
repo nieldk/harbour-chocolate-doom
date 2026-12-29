@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Chocolate Doom
-Name[en]=Chocolate Doom
+Name=Doom II
+Name[en]=Doom II
 Comment=Doom source port with touch controls
 Icon=harbour-chocolate-doom
-Exec=/usr/bin/harbour-chocolate-doom
+Exec=/usr/bin/harbour-chocolate-doom-launch 2
 Categories=Game;ActionGame;
 X-Nemo-Application-Type=no-invoker
 
