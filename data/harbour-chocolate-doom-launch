@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts Doom (1) or Doom II (2) from its icon. Without -iwad the engine
+# prefers Doom II data whenever it is there, so Doom would never start.
+case "${1:-2}" in
+    1) set -- doom.wad freedoom1.wad; app=harbour-chocolate-doom-1 ;;
+    *) set -- doom2.wad freedoom2.wad; app=harbour-chocolate-doom ;;
+esac
+
+# Ties the window to the icon that was tapped.
+export SDL_VIDEO_WAYLAND_WMCLASS=$app
+
+# The bought game first, Freedoom as the stand-in.
+for wad in "$@"; do
+    [ -f "$HOME/.local/share/games/doom/$wad" ] && break
+done
+
+exec "$(dirname "$0")/harbour-chocolate-doom" -iwad "$wad"

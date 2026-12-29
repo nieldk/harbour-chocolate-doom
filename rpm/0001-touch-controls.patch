@@ -10,12 +10,28 @@ index aa9d0a4..e1bd41e 100644
      i_video.c           i_video.h
      i_videohr.c         i_videohr.h
      i_winmusic.c
+diff --git a/src/doom/d_main.c b/src/doom/d_main.c
+index 014e487..f1d09b0 100644
+--- a/src/doom/d_main.c
++++ b/src/doom/d_main.c
+@@ -1161,6 +1161,11 @@ static void D_Endoom(void)
+ {
+     byte *endoom;
+ 
++#ifdef HARBOUR_SAILFISH
++    // It waits for a key press, so a phone could never get past it.
++    return;
++#endif
++
+     // Don't show ENDOOM if we have it disabled, or we're running
+     // in screensaver or control test mode. Only show it once the
+     // game has actually started.
 diff --git a/src/i_touch.c b/src/i_touch.c
 new file mode 100644
-index 0000000..65bfb8c
+index 0000000..62515b0
 --- /dev/null
 +++ b/src/i_touch.c
-@@ -0,0 +1,750 @@
+@@ -0,0 +1,814 @@
 +//
 +// Touch screen controls (virtual stick, look swipe, buttons, menu mode)
 +// and 90 degree output rotation for portrait-only windows.
@@ -89,18 +105,26 @@ index 0000000..65bfb8c
 +    float r;        // half size in drawing heights
 +    int *key;       // bound key variable
 +    char glyph;
++    int when;       // IN_GAME, IN_MENU or both
 +    int down;
 +} button_t;
 +
++#define IN_GAME 1
++#define IN_MENU 2
++
 +static button_t buttons[] =
 +{
-+    { 0.90f, 0.72f, 0.14f, &key_fire,          'F', 0 },
-+    { 0.74f, 0.84f, 0.10f, &key_use,           'U', 0 },
-+    { 0.96f, 0.46f, 0.08f, &key_nextweapon,    '>', 0 },
-+    { 0.82f, 0.46f, 0.08f, &key_prevweapon,    '<', 0 },
-+    { 0.46f, 0.08f, 0.07f, &key_menu_activate, 'M', 0 },
-+    { 0.54f, 0.08f, 0.07f, &key_menu_forward,  'E', 0 },
-+    { 0.62f, 0.08f, 0.07f, &key_menu_confirm,  'Y', 0 },
++    // All of them sit on the black bar right of the 4:3 picture.
++    { 0.907f, 0.08f, 0.07f,  &key_menu_activate, 'M', IN_GAME | IN_MENU, 0 },
++
++    { 0.859f, 0.26f, 0.085f, &key_prevweapon,    '<', IN_GAME, 0 },
++    { 0.955f, 0.26f, 0.085f, &key_nextweapon,    '>', IN_GAME, 0 },
++    { 0.907f, 0.50f, 0.12f,  &key_use,           'U', IN_GAME, 0 },
++    { 0.907f, 0.80f, 0.16f,  &key_fire,          'F', IN_GAME, 0 },
++
++    { 0.907f, 0.29f, 0.12f,  &key_menu_back,     'B', IN_MENU, 0 },
++    { 0.907f, 0.54f, 0.12f,  &key_menu_confirm,  'Y', IN_MENU, 0 },
++    { 0.907f, 0.80f, 0.12f,  &key_menu_forward,  'E', IN_MENU, 0 },
 +};
 +
 +#define NUM_BUTTONS ((int) (sizeof(buttons) / sizeof(buttons[0])))
@@ -131,6 +155,7 @@ index 0000000..65bfb8c
 +    { '<', { 0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02 } },
 +    { '>', { 0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08 } },
 +    { 'Y', { 0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04 } },
++    { 'B', { 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e } },
 +};
 +
 +static int MenuOn(void)
@@ -138,7 +163,14 @@ index 0000000..65bfb8c
 +    return &menuactive != NULL && menuactive;
 +}
 +
++static int ButtonShown(int i)
++{
++    return buttons[i].when & (MenuOn() ? IN_MENU : IN_GAME);
++}
++
 +// Requested rotation for a portrait window: -rotate 0, 90 or 270.
++// Without it Sailfish OS always gets landscape, on the side the phone is
++// held. The compositor reports that side as the display orientation.
 +static int RotationArg(void)
 +{
 +    int p = M_CheckParmWithArgs("-rotate", 1);
@@ -149,7 +181,23 @@ index 0000000..65bfb8c
 +    }
 +
 +#ifdef HARBOUR_SAILFISH
-+    return 90;
++    {
++        static int side = 90;
++        SDL_DisplayMode mode;
++
++        // SDL swaps width and height of the desktop while the phone is held
++        // sideways. "Flipped" then means right edge up. Upright or flat on
++        // a table keeps the last side.
++        if (SDL_GetDesktopDisplayMode(0, &mode) == 0 && mode.w > mode.h)
++        {
++            SDL_DisplayOrientation held = SDL_GetDisplayOrientation(0);
++
++            side = held == SDL_ORIENTATION_LANDSCAPE_FLIPPED
++                || held == SDL_ORIENTATION_PORTRAIT_FLIPPED ? 90 : 270;
++        }
++
++        return side;
++    }
 +#else
 +    return 0;
 +#endif
@@ -298,7 +346,8 @@ index 0000000..65bfb8c
 +        float dy = (y - buttons[i].cy) * out_h;
 +        float half = buttons[i].r * Unit();
 +
-+        if (dx > -half && dx < half && dy > -half && dy < half)
++        if (ButtonShown(i)
++         && dx > -half && dx < half && dy > -half && dy < half)
 +        {
 +            return i;
 +        }
@@ -461,6 +510,18 @@ index 0000000..65bfb8c
 +    {
 +        // Touches are handled here, do not also synthesize mouse input.
 +        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
++
++        // The engine leaves the weapon switch keys unbound, so < and >
++        // did nothing. Doom uses neither [ nor ].
++        if (key_prevweapon == 0)
++        {
++            key_prevweapon = '[';
++        }
++
++        if (key_nextweapon == 0)
++        {
++            key_nextweapon = ']';
++        }
 +    }
 +}
 +
@@ -633,54 +694,68 @@ index 0000000..65bfb8c
 +    }
 +}
 +
-+// Final blit of the game image. Rotates it when the window is portrait.
-+void I_TouchCopy(SDL_Renderer *r, SDL_Texture *texture)
++// One line per change in /tmp/touch-geo.log. An app started from its icon
++// has no visible output, this is the only record of what it ended up with.
++static void LogGeometry(int ow, int oh, const SDL_Rect *dst)
 +{
-+    int ow, oh, lw, lh;
++    static int last_ow, last_oh, last_rot;
++    FILE *f;
++
++    if (ow == last_ow && oh == last_oh && rot == last_rot)
++    {
++        return;
++    }
++
++    last_ow = ow;
++    last_oh = oh;
++    last_rot = rot;
++
++    f = fopen("/tmp/touch-geo.log", "a");
++    if (f != NULL)
++    {
++        fprintf(f, "window %dx%d rotation %d picture %dx%d\n",
++                ow, oh, rot, dst->w, dst->h);
++        fclose(f);
++    }
++}
++
++// Final blit of the game image, pw x ph is the shape of the picture.
++// Rotates it when the window is portrait.
++void I_TouchCopy(SDL_Renderer *r, SDL_Texture *texture, int pw, int ph)
++{
++    int ow, oh, turn;
 +    SDL_Rect dst;
 +    float s;
 +
 +    SDL_GetRendererOutputSize(r, &ow, &oh);
-+    rot = (RotationArg() == 90 || RotationArg() == 270) && ow < oh
-+          ? RotationArg() : 0;
++    turn = RotationArg();
++    turn = (turn == 90 || turn == 270) && ow < oh ? turn : 0;
 +
-+    if (rot == 0)
++    if (turn != rot)
 +    {
-+        out_w = ow;
-+        out_h = oh;
-+        SDL_RenderCopy(r, texture, NULL, NULL);
-+        return;
++        // Finger positions mean something else from here on.
++        I_TouchReleaseAll();
++        rot = turn;
 +    }
 +
-+    out_w = oh;
-+    out_h = ow;
++    out_w = rot == 0 ? ow : oh;
++    out_h = rot == 0 ? oh : ow;
 +
-+    // Fit the game aspect into the rotated space, then rotate around
-+    // the window centre.
-+    SDL_RenderGetLogicalSize(r, &lw, &lh);
-+    SDL_RenderSetLogicalSize(r, 0, 0);
-+
-+    if (lw > 0 && lh > 0)
++    // Fit the picture into the drawing space, then rotate it around the
++    // window centre.
++    s = (float) out_w / pw;
++    if ((float) out_h / ph < s)
 +    {
-+        s = (float) out_w / lw;
-+        if ((float) out_h / lh < s)
-+        {
-+            s = (float) out_h / lh;
-+        }
-+        dst.w = (int) (lw * s);
-+        dst.h = (int) (lh * s);
-+    }
-+    else
-+    {
-+        dst.w = out_w;
-+        dst.h = out_h;
++        s = (float) out_h / ph;
 +    }
 +
++    dst.w = (int) (pw * s);
++    dst.h = (int) (ph * s);
 +    dst.x = ow / 2 - dst.w / 2;
 +    dst.y = oh / 2 - dst.h / 2;
 +
++    LogGeometry(ow, oh, &dst);
 +    SDL_RenderCopyEx(r, texture, NULL, &dst, rot, NULL, SDL_FLIP_NONE);
-+    SDL_RenderSetLogicalSize(r, lw, lh);
 +}
 +
 +static void FillRect(SDL_Renderer *r, int x, int y, int w, int h)
@@ -723,16 +798,13 @@ index 0000000..65bfb8c
 +
 +void I_TouchDraw(SDL_Renderer *r)
 +{
-+    int lw, lh, i;
++    int i;
 +
 +    if (!enabled)
 +    {
 +        return;
 +    }
 +
-+    // Draw in window pixels, outside the logical (aspect corrected) size.
-+    SDL_RenderGetLogicalSize(r, &lw, &lh);
-+    SDL_RenderSetLogicalSize(r, 0, 0);
 +    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 +
 +    for (i = 0; i < NUM_BUTTONS; ++i)
@@ -741,10 +813,16 @@ index 0000000..65bfb8c
 +        int cx = (int) (buttons[i].cx * out_w);
 +        int cy = (int) (buttons[i].cy * out_h);
 +
-+        SDL_SetRenderDrawColor(r, 255, 255, 255, buttons[i].down ? 110 : 45);
++        if (!ButtonShown(i))
++        {
++            continue;
++        }
++
++        SDL_SetRenderDrawColor(r, 255, 255, 255, buttons[i].down ? 180 : 100);
 +        FillRect(r, cx - half, cy - half, half * 2, half * 2);
-+        SDL_SetRenderDrawColor(r, 255, 255, 255, 160);
++        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
 +        OutlineRect(r, cx - half, cy - half, half * 2, half * 2);
++        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
 +        DrawGlyph(r, buttons[i].glyph, cx, cy, half / 5);
 +    }
 +
@@ -754,21 +832,23 @@ index 0000000..65bfb8c
 +        {
 +            int base = (int) (STICK_DEAD * 2.0f * Unit());
 +
-+            SDL_SetRenderDrawColor(r, 255, 255, 255, 160);
++            SDL_SetRenderDrawColor(r, 255, 255, 255, 200);
 +            OutlineRect(r, (int) (fingers[i].ax * out_w) - base,
 +                        (int) (fingers[i].ay * out_h) - base,
 +                        base * 2, base * 2);
-+            SDL_SetRenderDrawColor(r, 255, 255, 255, 110);
++            SDL_SetRenderDrawColor(r, 255, 255, 255, 150);
 +            FillRect(r, (int) (fingers[i].x * out_w) - base / 2,
 +                     (int) (fingers[i].y * out_h) - base / 2, base, base);
 +        }
 +    }
 +
-+    SDL_RenderSetLogicalSize(r, lw, lh);
++    // SDL_RenderClear uses this colour for the bars beside the picture.
++    // Left white, it hid the white buttons on top of them.
++    SDL_SetRenderDrawColor(r, 0, 0, 0, SDL_ALPHA_OPAQUE);
 +}
 diff --git a/src/i_touch.h b/src/i_touch.h
 new file mode 100644
-index 0000000..4c52e8a
+index 0000000..5ae7d57
 --- /dev/null
 +++ b/src/i_touch.h
 @@ -0,0 +1,19 @@
@@ -786,13 +866,13 @@ index 0000000..4c52e8a
 +void I_TouchInit(void);
 +void I_TouchEvent(SDL_Event *sdlevent);
 +void I_TouchTick(void);
-+void I_TouchCopy(SDL_Renderer *renderer, SDL_Texture *texture);
++void I_TouchCopy(SDL_Renderer *renderer, SDL_Texture *texture, int pw, int ph);
 +void I_TouchDraw(SDL_Renderer *renderer);
 +void I_TouchReleaseAll(void);
 +
 +#endif
 diff --git a/src/i_video.c b/src/i_video.c
-index 6ff3b80..4489af9 100644
+index 6ff3b80..aeefed9 100644
 --- a/src/i_video.c
 +++ b/src/i_video.c
 @@ -38,6 +38,7 @@
@@ -839,18 +919,37 @@ index 6ff3b80..4489af9 100644
                  if (screensaver_mode)
                  {
                      I_Quit();
-@@ -806,17 +821,18 @@ void I_FinishUpdate (void)
+@@ -717,6 +732,10 @@ void I_FinishUpdate (void)
+     {
+         if (SDL_GetTicks() > last_resize_time + RESIZE_DELAY)
+         {
++#ifndef HARBOUR_SAILFISH
++            // Not on Sailfish OS: it sizes the window itself and never
++            // reports it as fullscreen, so this shrank the window to a
++            // 1032x774 strip and that switched the rotation off.
+             int flags;
+             // When the window is resized (we're not in fullscreen mode),
+             // save the new window size.
+@@ -730,6 +749,7 @@ void I_FinishUpdate (void)
+                 AdjustWindowSize();
+                 SDL_SetWindowSize(screen, window_width, window_height);
+             }
++#endif
+             CreateUpscaledTexture(false);
+             need_resize = false;
+             palette_to_set = true;
+@@ -806,17 +826,18 @@ void I_FinishUpdate (void)
          // Finally, render this upscaled texture to screen using linear scaling.
  
          SDL_SetRenderTarget(renderer, NULL);
 -        SDL_RenderCopy(renderer, texture_upscaled, NULL, NULL);
-+        I_TouchCopy(renderer, texture_upscaled);
++        I_TouchCopy(renderer, texture_upscaled, SCREENWIDTH, actualheight);
      }
      else
      {
          SDL_SetRenderTarget(renderer, NULL);
 -        SDL_RenderCopy(renderer, texture, NULL, NULL);
-+        I_TouchCopy(renderer, texture);
++        I_TouchCopy(renderer, texture, SCREENWIDTH, actualheight);
      }
  
  
@@ -860,7 +959,30 @@ index 6ff3b80..4489af9 100644
      SDL_RenderPresent(renderer);
  
      // Restore background and undo the disk indicator, if it was drawn.
-@@ -1419,6 +1435,12 @@ void I_InitGraphics(void)
+@@ -1321,20 +1342,8 @@ static void SetVideoMode(void)
+                 SDL_GetError());
+     }
+ 
+-    // Important: Set the "logical size" of the rendering context. At the same
+-    // time this also defines the aspect ratio that is preserved while scaling
+-    // and stretching the texture into the window.
+-
+-    if (aspect_ratio_correct || integer_scaling)
+-    {
+-        SDL_RenderSetLogicalSize(renderer,
+-                                 SCREENWIDTH,
+-                                 actualheight);
+-    }
+-
+-    // Force integer scales for resolution-independent rendering.
+-
+-    SDL_RenderSetIntegerScale(renderer, integer_scaling);
++    // No "logical size" here: with one set, SDL also squeezes all touch
++    // positions into that area. I_TouchCopy keeps the aspect ratio.
+ 
+     // Blank out the full screen area in case there is any junk in
+     // the borders that won't otherwise be overwritten.
+@@ -1419,6 +1428,12 @@ void I_InitGraphics(void)
      byte *doompal;
      char *env;
  
@@ -873,7 +995,7 @@ index 6ff3b80..4489af9 100644
      // Pass through the XSCREENSAVER_WINDOW environment variable to 
      // SDL_WINDOWID, to embed the SDL window into the Xscreensaver
      // window.
-@@ -1504,6 +1526,8 @@ void I_InitGraphics(void)
+@@ -1504,6 +1519,8 @@ void I_InitGraphics(void)
    
      while (SDL_PollEvent(&dummy));
  
